@@ -106,20 +106,36 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 						'</span></li>');
 					break;
 				case 3:
-					if ( received_msg.data.uid != userInfo.uid && !isPrivateChat())
-					{
-						chat_info.html(chat_info.html() +
-							'<li class="left"><img src="/static/images/user/' +
-							received_msg.data.avatar_id +
-							'.png" alt=""><b>' +
-							received_msg.data.username +
-							'</b><i>' +
-							time +
-							'</i><div class="aaa">' +
-							received_msg.data.content +
-							'</div></li>');
+				if ( received_msg.data.uid == userInfo.uid && !isPrivateChat()) {
+					// 自己发送的消息，更新消息ID
+					let lastLi = chat_info.find('li.right').last();
+					if (lastLi.length > 0 && !lastLi.attr('data-msg-id')) {
+						lastLi.attr('data-msg-id', received_msg.data.msg_id);
 					}
-					break;
+				} else if ( received_msg.data.uid != userInfo.uid && !isPrivateChat())
+				{
+					chat_info.html(chat_info.html() +
+						'<li class="left" data-msg-id="' + received_msg.data.msg_id + '" data-user-id="' + received_msg.data.uid + '"><img src="/static/images/user/' +
+						received_msg.data.avatar_id +
+						'.png" alt=""><b>' +
+						received_msg.data.username +
+						'</b><i>' +
+						time +
+						'</i><div class="msg-content">' +
+						received_msg.data.content +
+						'</div></li>');
+				}
+				break;
+			case 6:
+				// 撤回消息通知
+				if (received_msg.data.is_revoked === 1) {
+					// 找到对应的消息并更新显示
+					let msgLi = $('li[data-msg-id="' + received_msg.data.msg_id + '"]');
+					if (msgLi.length > 0) {
+						msgLi.find('.msg-content').replaceWith('<div class="revoked">消息已被撤回</div>');
+					}
+				}
+				break;
 				case -1:
 					ws.close() // 主动close掉
 					isServeClose = 1
@@ -492,14 +508,67 @@ $(document).ready(function(){
 	$('.imgFileico').click(function(event) {
 		$('.imgFileBtn').click();
 	});
-	function sends_message (userName, userPortrait, message) {
+	function sends_message (userName, userPortrait, message, msgId = '') {
 		if(message!='') {
 
 			let myDate = new Date();
 			let time = myDate.toLocaleDateString() + myDate.toLocaleTimeString()
-			$('.main .chat_info').html($('.main .chat_info').html() + '<li class="right"><img src="/static/images/user/' + userPortrait + '.png" alt=""><b>' + userName + '</b><i>'+ time +'</i><div class="">' + message  +'</div></li>');
+			let msgIdAttr = msgId ? 'data-msg-id="' + msgId + '"' : '';
+			$('.main .chat_info').html($('.main .chat_info').html() + '<li class="right" ' + msgIdAttr + ' data-user-id="' + $('.room').attr('data-uid') + '"><img src="/static/images/user/' + userPortrait + '.png" alt=""><b>' + userName + '</b><i>'+ time +'</i><div class="msg-content">' + message  +'</div></li>');
 		}
 	}
+
+	// 发送撤回消息请求
+	function revokeMessage(msgId) {
+		if (!msgId) return;
+		
+		let send_data = JSON.stringify({
+			"status": 6,
+			"data": {
+				"uid": $('.room').attr('data-uid').toString(),
+				"username": $('.room').attr('data-username'),
+				"avatar_id": $('.room').attr('data-avatar_id'),
+				"room_id": $('.room').attr('data-room_id'),
+				"msg_id": parseInt(msgId)
+			}
+		});
+		
+		ws.send(send_data);
+	}
+
+	// 检查消息是否在2分钟内
+	function canRevoke(createdAt) {
+		if (!createdAt) return true; // 新发送的消息默认可撤回
+		let msgTime = new Date(createdAt).getTime();
+		let now = new Date().getTime();
+		return (now - msgTime) < 2 * 60 * 1000; // 2分钟
+	}
+
+	// 右键菜单处理
+	$(document).on('contextmenu', '.chat_info li.right', function(e) {
+		e.preventDefault();
+		let msgId = $(this).attr('data-msg-id');
+		let createdAt = $(this).attr('data-created-at');
+		
+		if (!msgId) return; // 没有消息ID不能撤回
+		
+		// 检查是否已撤回
+		if ($(this).find('.revoked').length > 0) return;
+		
+		// 检查是否在2分钟内
+		if (!canRevoke(createdAt)) {
+			layer.msg('消息发送超过2分钟，无法撤回');
+			return;
+		}
+		
+		// 显示确认对话框
+		layer.confirm('确定要撤回这条消息吗？', {
+			btn: ['确定', '取消']
+		}, function(index) {
+			revokeMessage(msgId);
+			layer.close(index);
+		});
+	});
 	$('.text input').keypress(function(e) {
 		if (e.which == 13){
 			$('#subxx').click();

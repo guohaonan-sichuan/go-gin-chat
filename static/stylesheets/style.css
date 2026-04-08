@@ -296,6 +296,24 @@ ul{
 .room .chat_info .right>div{
 	float: right;
 }
+
+/* 消息撤回样式 */
+.room .chat_info div.revoked {
+	background-color: #f0f0f0;
+	color: #999;
+	font-style: italic;
+	padding: 8px 12px;
+	border-radius: 4px;
+}
+
+.room .chat_info li.right {
+	cursor: context-menu;
+}
+
+.room .chat_info li.right:hover {
+	background-color: rgba(255, 255, 255, 0.1);
+}
+
 .room .chat_info .systeminfo span{
 	display: block;
 	width: 200px;
