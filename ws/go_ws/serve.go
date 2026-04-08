@@ -33,16 +33,19 @@ type wsClients struct {
 }
 
 type msgData struct {
-	Uid      string        `json:"uid"`
-	Username string        `json:"username"`
-	AvatarId string        `json:"avatar_id"`
-	ToUid    string        `json:"to_uid"`
-	Content  string        `json:"content"`
-	ImageUrl string        `json:"image_url"`
-	RoomId   string        `json:"room_id"`
-	Count    int           `json:"count"`
-	List     []interface{} `json:"list"`
-	Time     int64         `json:"time"`
+	Uid         string        `json:"uid"`
+	Username    string        `json:"username"`
+	AvatarId    string        `json:"avatar_id"`
+	ToUid       string        `json:"to_uid"`
+	Content     string        `json:"content"`
+	ImageUrl    string        `json:"image_url"`
+	RoomId      string        `json:"room_id"`
+	Count       int           `json:"count"`
+	List        []interface{} `json:"list"`
+	Time        int64         `json:"time"`
+	MsgId       uint          `json:"msg_id"`
+	IsRecall    bool          `json:"is_recall"`
+	RecallMsgId uint          `json:"recall_msg_id"`
 }
 
 // client & serve 的消息体
@@ -89,6 +92,7 @@ const msgTypeOffline = 2       // 离线
 const msgTypeSend = 3          // 消息发送
 const msgTypeGetOnlineUser = 4 // 获取用户列表
 const msgTypePrivateChat = 5   // 私聊
+const msgTypeRecall = 6        // 消息撤回
 
 const roomCount = 6 // 房间总数
 
@@ -255,7 +259,7 @@ func write(done <-chan struct{}) {
 
 	for {
 		select {
-		case <-done: // 当 done 通道关闭时，退出 write 函数
+		case <-done:
 			return
 		case r := <-enterRooms:
 			handleConnClients(r.Conn)
@@ -275,6 +279,10 @@ func write(done <-chan struct{}) {
 					toC.(wsClients).Conn.WriteMessage(websocket.TextMessage, serveMsgStr)
 				}
 				<-chNotify
+			case msgTypeRecall:
+				if cl.Data.IsRecall {
+					notifyRecall(cl.Conn, string(serveMsgStr), cl.Data.ToUid)
+				}
 			}
 		case o := <-offline:
 			disconnect(o)
@@ -346,8 +354,7 @@ func findToUserCoonClient() interface{} {
 
 // 统一消息发放
 func notify(conn *websocket.Conn, msg string) {
-	chNotify <- 1 // 利用channel阻塞 避免并发去对同一个连接发送消息出现panic: concurrent write to websocket connection这样的异常
-	// 读取clientMsg需要加锁
+	chNotify <- 1
 	clientMsgLock.Lock()
 	roomId := clientMsg.Data.RoomId
 	clientMsgLock.Unlock()
@@ -356,6 +363,29 @@ func notify(conn *websocket.Conn, msg string) {
 	assignRoom := rooms[roomIdInt]
 	for _, con := range assignRoom {
 		if con.(wsClients).RemoteAddr != conn.RemoteAddr().String() {
+			con.(wsClients).Conn.WriteMessage(websocket.TextMessage, []byte(msg))
+		}
+	}
+	<-chNotify
+}
+
+func notifyRecall(conn *websocket.Conn, msg string, toUid string) {
+	chNotify <- 1
+	clientMsgLock.Lock()
+	roomId := clientMsg.Data.RoomId
+	clientMsgLock.Unlock()
+
+	roomIdInt, _ := strconv.Atoi(roomId)
+	assignRoom := rooms[roomIdInt]
+
+	if toUid != "" && toUid != "0" {
+		for _, con := range assignRoom {
+			if con.(wsClients).Uid == toUid || con.(wsClients).RemoteAddr == conn.RemoteAddr().String() {
+				con.(wsClients).Conn.WriteMessage(websocket.TextMessage, []byte(msg))
+			}
+		}
+	} else {
+		for _, con := range assignRoom {
 			con.(wsClients).Conn.WriteMessage(websocket.TextMessage, []byte(msg))
 		}
 	}
@@ -427,17 +457,16 @@ func formatServeMsgStr(status int, conn *websocket.Conn) ([]byte, msg) {
 	content := clientMsg.Data.Content
 	toUidStr := clientMsg.Data.ToUid
 	imageUrl := clientMsg.Data.ImageUrl
+	msgId := clientMsg.Data.MsgId
 	clientMsgLock.Unlock()
 
 	roomIdInt, _ := strconv.Atoi(roomId)
-
-	//log.Println(reflect.TypeOf(var))
 
 	data := msgData{
 		Username: username,
 		Uid:      uid,
 		RoomId:   roomId,
-		Time:     time.Now().UnixNano() / 1e6, // 13位  10位 => now.Unix()
+		Time:     time.Now().UnixNano() / 1e6,
 	}
 
 	if status == msgTypeSend || status == msgTypePrivateChat {
@@ -445,18 +474,15 @@ func formatServeMsgStr(status int, conn *websocket.Conn) ([]byte, msg) {
 
 		data.Content = content
 		if helper.MbStrLen(content) > 800 {
-			// 直接截断
 			data.Content = string([]rune(content)[:800])
 		}
 
 		toUid, _ := strconv.Atoi(toUidStr)
-
-		// 保存消息
 		intUid, _ := strconv.Atoi(uid)
 
+		var savedMsg models.Message
 		if imageUrl != "" {
-			// 存在图片
-			models.SaveContent(map[string]interface{}{
+			savedMsg = models.SaveContent(map[string]interface{}{
 				"user_id":    intUid,
 				"to_user_id": toUid,
 				"content":    data.Content,
@@ -464,14 +490,24 @@ func formatServeMsgStr(status int, conn *websocket.Conn) ([]byte, msg) {
 				"image_url":  imageUrl,
 			})
 		} else {
-			models.SaveContent(map[string]interface{}{
+			savedMsg = models.SaveContent(map[string]interface{}{
 				"user_id":    intUid,
 				"to_user_id": toUid,
 				"content":    data.Content,
 				"room_id":    data.RoomId,
 			})
 		}
+		data.MsgId = savedMsg.ID
+	}
 
+	if status == msgTypeRecall {
+		intUid, _ := strconv.Atoi(uid)
+		success, recalledMsg := models.RecallMessage(msgId, intUid)
+		if success {
+			data.IsRecall = true
+			data.RecallMsgId = recalledMsg.ID
+			data.Content = "消息已撤回"
+		}
 	}
 
 	if status == msgTypeGetOnlineUser {
