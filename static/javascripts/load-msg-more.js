@@ -20,21 +20,31 @@ $(document).ready(function(){
 
 
                 $.each(item,function (index, value) {
-                    if ( value.user_id == $("#body-room").attr("data-uid") )
+                    let currentUid = $("#body-room").attr("data-uid");
+                    let recallBtn = '';
+                    if (value.user_id == currentUid) {
+                        let msgCreatedAt = new Date(value.created_at.replace(/-/g, '/'));
+                        let now = new Date();
+                        let timeDiff = (now - msgCreatedAt) / (1000 * 60);
+                        if (timeDiff <= 2) {
+                            recallBtn = '<span class="recall-btn" data-msg-id="' + value.id + '" style="cursor:pointer;color:#007bff;font-size:12px;margin-left:10px;">撤回</span>';
+                        }
+                    }
+                    if ( value.user_id == currentUid )
                     {
                         $('#chat-list-li-top').after(
-                            '<li class="right"><img src="/static/images/user/' +
+                            '<li class="right" data-msg-id="' + value.id + '"><img src="/static/images/user/' +
                             value.avatar_id +
                             '.png" alt=""><b>' +
                             value.username +
                             '</b><i>' +
                             value.created_at +
-                            '</i><div class="aaa">' +
+                            '</i>' + recallBtn + '<div class="aaa">' +
                             value.content+
                             '</div></li>');
                     }else{
                         $('#chat-list-li-top').after(
-                            '<li class="left"><img src="/static/images/user/' +
+                            '<li class="left" data-msg-id="' + value.id + '"><img src="/static/images/user/' +
                             value.avatar_id +
                             '.png" alt=""><b>' +
                             value.username +

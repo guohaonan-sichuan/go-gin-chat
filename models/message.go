@@ -10,15 +10,12 @@ import (
 
 type Message struct {
 	gorm.Model
-	ID          uint
 	UserId      int
 	ToUserId    int
 	RoomId      int
 	Content     string
 	ImageUrl    string
-	IsWithdrawn bool
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	IsWithdrawn bool `gorm:"default:false"`
 }
 
 func SaveContent(value interface{}) Message {

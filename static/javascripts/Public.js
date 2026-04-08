@@ -120,17 +120,24 @@ function WebSocketConnect(userInfo,toUserInfo = null) {
 							'</div></li>');
 					} else if (received_msg.data.uid == userInfo.uid) {
 						let recallBtn = '<span class="recall-btn" data-msg-id="' + received_msg.data.msg_id + '" style="cursor:pointer;color:#007bff;font-size:12px;margin-left:10px;">撤回</span>';
-						chat_info.html(chat_info.html() +
-							'<li class="right" data-msg-id="' + received_msg.data.msg_id + '"><img src="/static/images/user/' +
-							received_msg.data.avatar_id +
-							'.png" alt=""><b>' +
-							received_msg.data.username +
-							'</b><i>' +
-							time +
-							'</i>' + recallBtn +
-							'<div class="aaa">' +
-							received_msg.data.content +
-							'</div></li>');
+						let tempLi = $('li[data-temp-msg-id]:last');
+						if (tempLi.length > 0) {
+							tempLi.attr('data-msg-id', received_msg.data.msg_id);
+							tempLi.removeAttr('data-temp-msg-id');
+							tempLi.find('i').after(recallBtn);
+						} else {
+							chat_info.html(chat_info.html() +
+								'<li class="right" data-msg-id="' + received_msg.data.msg_id + '"><img src="/static/images/user/' +
+								received_msg.data.avatar_id +
+								'.png" alt=""><b>' +
+								received_msg.data.username +
+								'</b><i>' +
+								time +
+								'</i>' + recallBtn +
+								'<div class="aaa">' +
+								received_msg.data.content +
+								'</div></li>');
+						}
 					}
 					break;
 				case 6:
@@ -399,6 +406,8 @@ $(document).ready(function(){
 				status = 5
 			}
 
+			sends_message($('.room').attr('data-username'), $('.room').attr('data-avatar_id'), str);
+
 			let send_data = JSON.stringify({
 				"status": status,
 				"data": {
@@ -526,16 +535,18 @@ $(document).ready(function(){
 	$('.imgFileico').click(function(event) {
 		$('.imgFileBtn').click();
 	});
+	let tempMsgIdCounter = 0;
 	function sends_message (userName, userPortrait, message, msgId) {
 		if(message!='') {
 			let myDate = new Date();
 			let time = myDate.toLocaleDateString() + myDate.toLocaleTimeString();
 			let recallBtn = '';
+			let useMsgId = msgId || ('temp_' + (++tempMsgIdCounter));
 			if (msgId) {
 				recallBtn = '<span class="recall-btn" data-msg-id="' + msgId + '" style="cursor:pointer;color:#007bff;font-size:12px;margin-left:10px;">撤回</span>';
 			}
 			$('.main .chat_info').html($('.main .chat_info').html() + 
-				'<li class="right" data-msg-id="' + (msgId || '') + '">' +
+				'<li class="right" data-msg-id="' + useMsgId + '" data-temp-msg-id="' + (!msgId ? useMsgId : '') + '">' +
 				'<img src="/static/images/user/' + userPortrait + '.png" alt="">' +
 				'<b>' + userName + '</b>' +
 				'<i>'+ time +'</i>' +

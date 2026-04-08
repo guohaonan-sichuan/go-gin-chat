@@ -103,6 +103,23 @@
 
 <script>
     $(document).ready(function () {
+        // 为历史消息添加撤回按钮（仅限自己的消息且在2分钟内）
+        let currentUid = {{ .user_info.uid }};
+        $('.chat_info li.right').each(function() {
+            let $li = $(this);
+            let msgId = $li.data('msg-id');
+            let createdAtStr = $li.find('i').text();
+            if (msgId && createdAtStr) {
+                let msgCreatedAt = new Date(createdAtStr.replace(/-/g, '/'));
+                let now = new Date();
+                let timeDiff = (now - msgCreatedAt) / (1000 * 60);
+                if (timeDiff <= 2) {
+                    let recallBtn = '<span class="recall-btn" data-msg-id="' + msgId + '" style="cursor:pointer;color:#007bff;font-size:12px;margin-left:10px;">撤回</span>';
+                    $li.find('i').after(recallBtn);
+                }
+            }
+        });
+
         // 滚动到底部
         toLow();
     });
